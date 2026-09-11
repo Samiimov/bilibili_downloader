@@ -7,6 +7,26 @@ an interruption without downloading those parts again.
 Use `bilibili_search.py` to find videos by a search phrase and list their titles,
 uploaders, and links before choosing what to download.
 
+## Table of contents
+
+- [How setup and downloading work](#how-setup-and-downloading-work)
+- [Linux](#linux)
+  - [Install Python and FFmpeg](#install-python-and-ffmpeg)
+  - [With Poetry](#option-a-with-poetry)
+  - [Without Poetry](#option-b-without-poetry)
+- [Windows](#windows)
+  - [Install Python and FFmpeg](#install-python-and-ffmpeg-1)
+  - [With Poetry](#option-a-with-poetry-1)
+  - [Without Poetry](#option-b-without-poetry-1)
+- [Searching for videos](#searching-for-videos)
+- [Running the downloader](#running-the-downloader)
+  - [Queue multiple links](#queue-multiple-links)
+  - [Choose quality and destination](#choose-quality-and-destination)
+  - [Resume an interrupted queue](#resume-an-interrupted-queue)
+- [Error recovery and troubleshooting](#error-recovery-and-troubleshooting)
+- [Updating yt-dlp](#updating-yt-dlp)
+- [Development checks](#development-checks)
+
 ## How setup and downloading work
 
 There is no separate installer or desktop application. Setup installs Python,
