@@ -242,7 +242,7 @@ being treated as an empty search.
 Save links for review:
 
 ```text
-poetry run python bilibili_search.py "Gordon Ryan half guard" -n 20 -o links.txt
+poetry run python bilibili_search.py "Peppa Pig" -n 20 -o links.txt
 ```
 
 After reviewing `links.txt`, pass its links to the downloader. In Linux Bash:
