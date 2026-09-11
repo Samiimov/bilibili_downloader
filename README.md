@@ -202,19 +202,19 @@ modify the download history.
 With Poetry, on either Linux or Windows:
 
 ```text
-poetry run python bilibili_search.py "Gordon Ryan half guard" --limit 10
+poetry run python bilibili_search.py "Peppa the pig" --limit 10
 ```
 
 Without Poetry, on Linux:
 
 ```bash
-.venv/bin/python bilibili_search.py "Gordon Ryan half guard" --limit 10
+.venv/bin/python bilibili_search.py "Peppa the pig" --limit 10
 ```
 
 Without Poetry, on Windows PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe bilibili_search.py "Gordon Ryan half guard" --limit 10
+.\.venv\Scripts\python.exe bilibili_search.py "Peppa the pig" --limit 10
 ```
 
 Chinese search phrases work too. Quote phrases containing spaces. Results follow
