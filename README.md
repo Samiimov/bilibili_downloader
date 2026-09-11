@@ -313,7 +313,8 @@ Run the same command again with the **same output folder**.
 
 - `download-archive.txt` in that folder records successfully completed sections.
   For an eight-part link with four recorded parts, only the remaining four need
-  downloading. yt-dlp may still fetch metadata for completed sections.
+  downloading. Archived numbered BV parts are skipped before fetching their
+  detail pages; the base video page is still fetched to discover the part list.
 - Existing nonempty final files with names such as `Title [BV1bXt3e5Eyt_p1].mp4`
   are imported into the history. Supported final extensions are `.mp4`, `.mkv`,
   `.webm`, and `.flv`. Recognition uses the filename, not a media-integrity check.
@@ -326,11 +327,21 @@ Run the same command again with the **same output folder**.
 
 ## Error recovery and troubleshooting
 
-HTTP transfers and fragments have up to 20 retries with increasing delays, a
-30-second socket timeout, and 10 MiB HTTP chunks. A 403 error, or a 503 error
-that reaches the script after transfer retries, triggers up to three fresh
-extractions of the submitted link, with waits of 5, 10, and 20 seconds. Completed
-sections are skipped during those attempts too.
+HTTP transfers and fragments have up to three retries with increasing delays, a
+30-second socket timeout, and 10 MiB HTTP chunks. Persistent 403/503 errors,
+timeouts, closed/reset connections, or truncated transfers trigger up to three
+fresh extractions of the submitted link, with waits of 5, 10, and 20 seconds.
+Each fresh attempt selects a backup media URL supplied by Bilibili when one is
+available. Format IDs are preserved so compatible partial streams can resume.
+Completed sections are skipped during those attempts too. These retries cannot
+guarantee recovery when all available servers fail.
+
+Video and audio are downloaded separately. Lowering `--max-height` reduces video
+resolution but does not change the selected audio stream. A successful video
+download followed by an audio error leaves that section unfinished.
+
+Press Ctrl+C to stop with exit status `130`. The script keeps partial files and
+prints a reminder to rerun with the same output folder to resume.
 
 If a link still fails, the script proceeds to the next queued link and exits
 with status `1` when the queue finishes. It does not automatically continue to

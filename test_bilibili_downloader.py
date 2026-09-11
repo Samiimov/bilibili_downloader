@@ -192,12 +192,13 @@ def test_playlist_skips_completed_parts_across_runs(tmp_path, monkeypatch):
     original_ydl = yt_dlp.YoutubeDL
     payload = b"fixture video data"
     requests = []
+    extracted_parts = []
     fail_part_six = True
 
     for part in range(1, 5):
         (tmp_path / f"Old title [BV1bXt3e5Eyt_p{part}].mp4").write_bytes(payload)
 
-    class FixtureIE(InfoExtractor):
+    class FixtureIE(app.BiliBiliDownloadIE):
         _VALID_URL = r"https://www\.bilibili\.com/video/(?P<id>BV\w+)(?:\?p=(?P<part>\d+))?"
 
         @classmethod
@@ -212,6 +213,7 @@ def test_playlist_skips_completed_parts_across_runs(tmp_path, monkeypatch):
                     for part in range(1, 9)
                 ], playlist_id=match["id"], playlist_title="Eight sections")
             part = int(match["part"])
+            extracted_parts.append(part)
             return {
                 "id": f"{match['id']}_p{part}",
                 "title": "New title",
@@ -239,9 +241,11 @@ def test_playlist_skips_completed_parts_across_runs(tmp_path, monkeypatch):
         return ydl
 
     monkeypatch.setattr(app.yt_dlp, "YoutubeDL", factory)
+    monkeypatch.setattr(app, "BiliBiliDownloadIE", FixtureIE)
     with pytest.raises(DownloadError, match="404"):
         app.download(URL, str(tmp_path))
     assert requests == [5, 6]
+    assert extracted_parts == [5, 6]
     archive = tmp_path / "download-archive.txt"
     assert set(archive.read_text().splitlines()) == {
         f"bilibili BV1bXt3e5Eyt_p{part}" for part in range(1, 6)
@@ -249,11 +253,89 @@ def test_playlist_skips_completed_parts_across_runs(tmp_path, monkeypatch):
 
     fail_part_six = False
     requests.clear()
+    extracted_parts.clear()
     app.download(URL, str(tmp_path), max_height=480)
     assert requests == [6, 7, 8]
+    assert extracted_parts == [6, 7, 8]
     assert set(archive.read_text().splitlines()) == {
         f"bilibili BV1bXt3e5Eyt_p{part}" for part in range(1, 9)
     }
     requests.clear()
+    extracted_parts.clear()
     app.download(URL, str(tmp_path))
     assert requests == []
+    assert extracted_parts == []
+
+
+@pytest.mark.parametrize("message", [
+    "Remote end closed connection without response. Giving up after 3 retries",
+    "The read operation timed out",
+    "Connection reset by peer",
+])
+def test_transport_failures_refresh_media_urls(message, monkeypatch):
+    factory = MagicMock()
+    factory.return_value.__enter__.return_value.extract_info.side_effect = [
+        DownloadError(message), {"id": "done"},
+    ]
+    monkeypatch.setattr(app.yt_dlp, "YoutubeDL", factory)
+    monkeypatch.setattr(app.time, "sleep", MagicMock())
+    assert app.extract_with_refresh(URL, {}) == {"id": "done"}
+    assert [c.args[0]["bilibili_mirror_attempt"] for c in factory.call_args_list] == [0, 1]
+
+
+@pytest.mark.parametrize("backup_key", ["backupUrl", "backup_url"])
+def test_audio_resumes_from_backup_after_primary_server_fails(backup_key, tmp_path, monkeypatch):
+    original_ydl = yt_dlp.YoutubeDL
+    primary = "https://primary.example.test/audio.m4a"
+    backup = "https://backup.example.test/audio.m4a"
+    payload = bytes(range(256)) * 256
+    requests = []
+
+    class FixtureIE(app.BiliBiliDownloadIE):
+        def _real_extract(self, url):
+            return {
+                "id": "BV1bXt3e5Eyt_p6", "title": "Audio",
+                "formats": self.extract_formats({"dash": {"audio": [{
+                    "id": 30280, "baseUrl": primary, backup_key: [backup],
+                    "mimeType": "audio/mp4", "codecs": "mp4a.40.2", "bandwidth": 128000,
+                }]}}),
+            }
+
+    def urlopen(request):
+        start = int(request.headers["Range"].split("=")[1].split("-")[0])
+        requests.append((request.url, start))
+        if request.url == primary and start:
+            raise HTTPError(Response(io.BytesIO(), request.url, {}, status=503))
+        body = payload[:len(payload) // 2] if request.url == primary else payload[start:]
+        return Response(io.BytesIO(body), request.url, {
+            "Content-Length": str(len(payload) - start),
+            "Content-Range": f"bytes {start}-{len(payload) - 1}/{len(payload)}",
+        }, status=206)
+
+    def factory(options):
+        ydl = original_ydl({**options, "quiet": True, "noprogress": True}, auto_init=False)
+        monkeypatch.setattr(ydl, "urlopen", urlopen)
+        return ydl
+
+    monkeypatch.setattr(app.yt_dlp, "YoutubeDL", factory)
+    monkeypatch.setattr(app, "BiliBiliDownloadIE", FixtureIE)
+    monkeypatch.setattr(app.time, "sleep", MagicMock())
+    info = app.extract_with_refresh(URL + "?p=6", {
+        "format": "ba", "outtmpl": str(tmp_path / "%(id)s.f%(format_id)s.%(ext)s"),
+        "retries": 3, "http_chunk_size": 1024 * 1024, "continuedl": True,
+    })
+    assert info["format_id"] == "30280"
+    assert requests[:-1] == [(primary, 0)] + [(primary, len(payload) // 2)] * 4
+    assert requests[-1][0] == backup
+    # Resume from persisted bytes; a failed connection may leave a buffered tail.
+    assert 0 < requests[-1][1] <= len(payload) // 2
+    assert (tmp_path / "BV1bXt3e5Eyt_p6.f30280.m4a").read_bytes() == payload
+
+
+def test_interrupt_exits_cleanly(monkeypatch, capsys):
+    monkeypatch.setattr(app, "download", MagicMock(side_effect=KeyboardInterrupt))
+    monkeypatch.setattr("sys.argv", ["bilibili_downloader.py", URL])
+    with pytest.raises(SystemExit) as result:
+        app.main()
+    assert result.value.code == 130
+    assert "resume" in capsys.readouterr().out

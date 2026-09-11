@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 import yt_dlp
+from yt_dlp.extractor.bilibili import BiliBiliIE
 
 
 ALLOWED_HOSTS = {
@@ -14,6 +15,54 @@ ALLOWED_HOSTS = {
     "b23.tv",
 }
 MAX_URL_REFRESHES = 3
+
+
+class BiliBiliDownloadIE(BiliBiliIE):
+    @classmethod
+    def ie_key(cls):
+        # Preserve yt-dlp's archive keys and playlist references.
+        return "BiliBili"
+
+    @classmethod
+    def get_temp_id(cls, url):
+        parsed = urlparse(url)
+        match = re.fullmatch(r"/video/(BV[a-zA-Z0-9]+)/?", parsed.path)
+        parts = dict(parse_qsl(parsed.query)).get("p", "")
+        if match and parts.isdigit() and int(parts) > 0:
+            return f"{match.group(1)}_p{int(parts)}"
+        # A base URL may contain unprocessed parts even when p1 is archived.
+        return None
+
+    def extract_formats(self, play_info):
+        formats = super().extract_formats(play_info)
+        attempt = self.get_param("bilibili_mirror_attempt", 0)
+        if not attempt:
+            return formats
+
+        mirrors = {}
+
+        def collect(value):
+            if isinstance(value, dict):
+                primary = value.get("baseUrl") or value.get("base_url") or value.get("url")
+                backups = value.get("backupUrl") or value.get("backup_url") or []
+                if primary and isinstance(backups, list):
+                    urls = list(dict.fromkeys([primary, *[
+                        url for url in backups
+                        if isinstance(url, str) and url.startswith(("https://", "http://"))
+                    ]]))
+                    mirrors[primary] = urls[min(attempt, len(urls) - 1)]
+                for child in value.values():
+                    collect(child)
+            elif isinstance(value, list):
+                for child in value:
+                    collect(child)
+
+        collect(play_info)
+        for fmt in formats:
+            # Preserve format IDs so matching video/audio .part files can resume.
+            if fmt.get("url") in mirrors:
+                fmt["url"] = mirrors[fmt["url"]]
+        return formats
 
 
 def validate_url(url: str):
@@ -64,17 +113,23 @@ def extract_with_refresh(url: str, options: dict):
         try:
             # A new extraction/session gets fresh media URLs. Existing files and
             # matching .part files are reused by yt-dlp on the next attempt.
-            with yt_dlp.YoutubeDL(options) as ydl:
+            with yt_dlp.YoutubeDL({**options, "bilibili_mirror_attempt": attempt}) as ydl:
+                ydl.add_info_extractor(BiliBiliDownloadIE())
                 if options.get("download_archive"):
                     record_existing_downloads(ydl, Path(options["download_archive"]).parent)
                 return ydl.extract_info(url, download=True)
         except yt_dlp.utils.DownloadError as exc:
             status = re.search(r"\bHTTP Error (403|503)\b", str(exc))
-            if not status or attempt == MAX_URL_REFRESHES:
+            connection_error = re.search(
+                r"timed out|Remote end closed connection|Connection reset|Downloaded \d+ bytes, expected",
+                str(exc), re.IGNORECASE,
+            )
+            if not (status or connection_error) or attempt == MAX_URL_REFRESHES:
                 raise
             delay = min(5 * 2 ** attempt, 30)
+            reason = f"HTTP {status.group(1)}" if status else "Connection failure"
             print(
-                f"\nHTTP {status.group(1)}: refreshing media URLs in {delay}s "
+                f"\n{reason}: refreshing media URLs and trying an available backup server in {delay}s "
                 f"({attempt + 1}/{MAX_URL_REFRESHES})..."
             )
             time.sleep(delay)
@@ -116,8 +171,8 @@ def download(url: str, output_dir: str = "downloads", max_height: int = 720):
 
         # Recover from truncated responses and temporary connection failures.
         "continuedl": True,
-        "retries": 20,
-        "fragment_retries": 20,
+        "retries": 3,
+        "fragment_retries": 3,
         "retry_sleep_functions": {
             "http": lambda n: min(2 ** n, 30),
             "fragment": lambda n: min(2 ** n, 30),
@@ -180,6 +235,9 @@ def main():
         print(f"\n[{index}/{len(args.urls)}] {url}")
         try:
             download(url, args.output, args.max_height)
+        except KeyboardInterrupt:
+            print("\nDownload interrupted. Rerun with the same output folder to resume.")
+            raise SystemExit(130)
         except Exception as exc:
             print(f"\nError downloading {url}: {exc}")
             failed = True
