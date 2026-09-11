@@ -4,6 +4,9 @@ A command-line tool that downloads all numbered parts of one or more Bilibili
 videos, using yt-dlp. It remembers completed parts so you can rerun a link after
 an interruption without downloading those parts again.
 
+Use `bilibili_search.py` to find videos by a search phrase and list their titles,
+uploaders, and links before choosing what to download.
+
 ## How setup and downloading work
 
 There is no separate installer or desktop application. Setup installs Python,
@@ -23,7 +26,7 @@ The project uses Poetry's `package-mode = false`: it runs as a script and does
 not install a `bili-downloader` command. You do not need to run `pip install .`.
 
 Choose the instructions for your operating system and either Poetry or pip.
-Download or clone the project first, keeping `bilibili_downloader.py`,
+Download or clone the project first, keeping `bilibili_downloader.py`, `bilibili_search.py`,
 `pyproject.toml`, and `poetry.lock` together. Replace the example project paths
 below with your actual folder.
 
@@ -170,6 +173,80 @@ Run using that environment's Python:
 These commands do not run `Activate.ps1`, so no PowerShell execution-policy change
 is needed to activate the environment.
 
+## Searching for videos
+
+The search script uses the same Python environment and yt-dlp dependency as the
+downloader. Searching does not require FFmpeg and does not download media or
+modify the download history.
+
+With Poetry, on either Linux or Windows:
+
+```text
+poetry run python bilibili_search.py "Gordon Ryan half guard" --limit 10
+```
+
+Without Poetry, on Linux:
+
+```bash
+.venv/bin/python bilibili_search.py "Gordon Ryan half guard" --limit 10
+```
+
+Without Poetry, on Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe bilibili_search.py "Gordon Ryan half guard" --limit 10
+```
+
+Chinese search phrases work too. Quote phrases containing spaces. Results follow
+Bilibili's search order. Titles, uploaders, and links come directly from the
+search API, without opening each video's detail page or expanding its numbered
+parts. Search highlighting is removed from titles. The script extends
+[yt-dlp's Bilibili search extractor](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/bilibili.py)
+to preserve this metadata.
+
+| Argument | Meaning | Default |
+| --- | --- | --- |
+| `query` | Search phrase | Required |
+| `-n`, `--limit` | Maximum search results to retrieve, at least 1 | `10` |
+| `--urls-only` | Print just the video links, one per line | Show titles and uploaders too |
+| `-o`, `--output` | Save links to a UTF-8 text file, overwriting it | No file |
+
+The output file's parent folder must already exist. Duplicate links are removed,
+so there may be fewer distinct results than the requested limit. No matches is
+a successful search with an empty result list. Request or file errors exit with
+status `1`. Each search page has a 30-second timeout and up to three retries with
+increasing delays for transport failures, HTTP 429, or server errors. Bilibili
+can still reject search requests; persistent errors are reported instead of
+being treated as an empty search.
+
+Save links for review:
+
+```text
+poetry run python bilibili_search.py "Gordon Ryan half guard" -n 20 -o links.txt
+```
+
+After reviewing `links.txt`, pass its links to the downloader. In Linux Bash:
+
+```bash
+mapfile -t links < links.txt
+if [ "${#links[@]}" -gt 0 ]; then
+    poetry run python bilibili_downloader.py "${links[@]}"
+fi
+```
+
+In Windows PowerShell:
+
+```powershell
+$videoLinks = @(Get-Content -Encoding UTF8 .\links.txt | Where-Object { $_.Trim() })
+if ($videoLinks.Count -gt 0) {
+    poetry run python bilibili_downloader.py @videoLinks
+}
+```
+
+For pip installations, substitute the appropriate `.venv` Python command shown
+above for `poetry run python`. The downloader downloads every numbered part of
+each selected video, skipping completed parts using its download history.
+
 ## Running the downloader
 
 The examples in this section use Poetry and work in both Bash and PowerShell.
@@ -283,7 +360,7 @@ With Poetry, install the development dependencies and run:
 ```text
 poetry install
 poetry run pytest -q
-poetry run ruff check bilibili_downloader.py test_bilibili_downloader.py
+poetry run ruff check bilibili_downloader.py bilibili_search.py test_bilibili_downloader.py test_bilibili_search.py
 ```
 
 Without Poetry, install the test tools into your existing environment. On Linux:
@@ -291,7 +368,7 @@ Without Poetry, install the test tools into your existing environment. On Linux:
 ```bash
 .venv/bin/python -m pip install "pytest>=8,<9" "ruff>=0.13,<0.14"
 .venv/bin/python -m pytest -q
-.venv/bin/python -m ruff check bilibili_downloader.py test_bilibili_downloader.py
+.venv/bin/python -m ruff check bilibili_downloader.py bilibili_search.py test_bilibili_downloader.py test_bilibili_search.py
 ```
 
 On Windows:
@@ -299,7 +376,7 @@ On Windows:
 ```powershell
 .\.venv\Scripts\python.exe -m pip install "pytest>=8,<9" "ruff>=0.13,<0.14"
 .\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m ruff check bilibili_downloader.py test_bilibili_downloader.py
+.\.venv\Scripts\python.exe -m ruff check bilibili_downloader.py bilibili_search.py test_bilibili_downloader.py test_bilibili_search.py
 ```
 
 Tests use simulated responses and do not download live Bilibili videos.
