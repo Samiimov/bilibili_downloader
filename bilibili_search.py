@@ -26,6 +26,8 @@ class BiliBiliMetadataSearchIE(BiliBiliSearchIE):
                     response = self._download_json(
                         "https://api.bilibili.com/x/web-interface/search/type", query,
                         note=f"Searching page {page}",
+                        # Bilibili can reject searches without a site referrer (HTTP 412).
+                        headers={"Referer": "https://search.bilibili.com/"},
                         query={"keyword": query, "search_type": "video", "page": page},
                     )
                 except ExtractorError as exc:

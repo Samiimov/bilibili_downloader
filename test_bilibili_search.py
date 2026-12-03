@@ -14,6 +14,7 @@ def test_native_search_paginates_and_returns_titles_without_downloads(monkeypatc
     pages = []
 
     def search_json(self, url, video_id, **kwargs):
+        assert kwargs["headers"]["Referer"] == "https://search.bilibili.com/"
         query = kwargs["query"]
         assert query["keyword"] == "half guard 半防"
         assert query["search_type"] == "video"
