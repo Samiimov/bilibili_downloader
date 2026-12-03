@@ -15,6 +15,44 @@ import bilibili_downloader as app
 URL = "https://www.bilibili.com/video/BV1bXt3e5Eyt"
 
 
+@pytest.mark.parametrize("url, expected", [
+    (
+        "https://www.bilibili.com/en/video/BV1wL411y7uF/",
+        "https://www.bilibili.com/video/BV1wL411y7uF/",
+    ),
+    (
+        "https://bilibili.com/en/video/av123?p=3&share_source=copy&empty=#reply",
+        "https://bilibili.com/video/av123?share_source=copy&empty=#reply",
+    ),
+    (URL + "?p=3&share_source=copy", URL + "?share_source=copy"),
+])
+def test_download_normalizes_video_url_for_bilibili_extractor(url, expected, tmp_path, monkeypatch):
+    extracted_urls = []
+
+    def capture_url(url, options):
+        extracted_urls.append(url)
+
+    monkeypatch.setattr(app, "extract_with_refresh", capture_url)
+    app.download(url, str(tmp_path))
+
+    assert extracted_urls == [expected]
+    assert app.BiliBiliDownloadIE.suitable(extracted_urls[0])
+
+
+@pytest.mark.parametrize("url", [
+    "https://b23.tv/example",
+    "https://www.bilibili.com/bangumi/play/ep123",
+    "https://space.bilibili.com/en/video/BV1wL411y7uF/",
+])
+def test_download_preserves_other_bilibili_urls(url, tmp_path, monkeypatch):
+    extracted_urls = []
+    monkeypatch.setattr(app, "extract_with_refresh", lambda url, options: extracted_urls.append(url))
+
+    app.download(url, str(tmp_path))
+
+    assert extracted_urls == [url]
+
+
 @pytest.mark.parametrize("status", [403, 503])
 def test_refresh_is_bounded(status, monkeypatch):
     factory = MagicMock()

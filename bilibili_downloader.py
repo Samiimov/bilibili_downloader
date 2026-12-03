@@ -142,6 +142,9 @@ def download(url: str, output_dir: str = "downloads", max_height: int = 720):
 
     # A part selector tells yt-dlp to download only that part, even in playlist mode.
     parsed = urlparse(url)
+    # The English page path otherwise falls through to yt-dlp's generic extractor.
+    if parsed.hostname in {"bilibili.com", "www.bilibili.com"} and parsed.path.startswith("/en/video/"):
+        parsed = parsed._replace(path=parsed.path.removeprefix("/en"))
     url = parsed._replace(
         query=urlencode([
             (key, value)

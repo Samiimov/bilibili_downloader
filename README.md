@@ -284,6 +284,10 @@ parts. A link with `?p=3` also downloads all parts: the script removes the part
 selector before passing the link to yt-dlp. Quote URLs, especially those with
 `&` in their query string.
 
+English video links such as `https://www.bilibili.com/en/video/BV1wL411y7uF/`
+are converted to `/video/` links before extraction so yt-dlp uses its Bilibili
+extractor. They also download all numbered parts.
+
 Each part is saved as its own video. FFmpeg merges the audio and video for that
 part; the script does not concatenate all parts into one long video.
 
